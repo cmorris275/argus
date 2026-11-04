@@ -3,7 +3,72 @@
 -- eligible for MQL/SAO/PG attribution. Rows can repeat per MQL x opportunity;
 -- count distinct IDs and deduplicate by opportunity before summing pipeline.
 
-WITH nbm AS (
+WITH campaign_member_cohort AS (
+    SELECT cm.*
+    FROM dwh_analytics.marketing.fig2_dim_campaign_member AS cm
+    WHERE cm.campaign_channel IS NOT NULL
+        AND cm.campaign_member_first_associated_date >= {{ start_date }}
+        AND cm.campaign_member_first_associated_date < {{ end_date }}
+),
+
+sao_regions AS (
+    -- Resolve geography separately from metrics: one row per member, no fanout.
+    SELECT
+        os.attributed_marketing_campaign_member_id AS campaign_member_id,
+        COUNT(DISTINCT NULLIF(TRIM(os.sales_region), '')) AS region_count,
+        MIN(NULLIF(TRIM(os.sales_region), '')) AS region
+    FROM dwh_analytics.marketing.fig2_sf_sales_opportunity_source AS os
+    INNER JOIN campaign_member_cohort AS cm
+        ON os.attributed_marketing_campaign_member_id = cm.campaign_member_id
+    WHERE os.opp_id IS NOT NULL
+        AND os.pipeline_generation_date IS NOT NULL
+        AND os.sales_segment IN ('SMB', 'Mid-Market', 'Enterprise')
+    GROUP BY os.attributed_marketing_campaign_member_id
+),
+
+mql_regions AS (
+    SELECT
+        m.campaign_member_id,
+        COUNT(DISTINCT NULLIF(TRIM(m.person_sales_region), '')) AS region_count,
+        MIN(NULLIF(TRIM(m.person_sales_region), '')) AS region
+    FROM dwh_analytics.marketing.fig2_dim_mql AS m
+    INNER JOIN campaign_member_cohort AS cm
+        ON m.campaign_member_id = cm.campaign_member_id
+    WHERE m.mql_id IS NOT NULL
+    GROUP BY m.campaign_member_id
+),
+
+campaign_members AS (
+    SELECT
+        cm.* EXCLUDE (sales_region),
+        cm.sales_region AS cm_sales_region,
+        -- Conflicting regions at the winning tier stay unresolved; MIN is
+        -- used only when there is exactly one distinct nonblank region.
+        CASE
+            WHEN s.region_count > 0 THEN IFF(s.region_count = 1, s.region, NULL)
+            WHEN m.region_count > 0 THEN IFF(m.region_count = 1, m.region, NULL)
+            ELSE NULLIF(TRIM(cm.sales_region), '')
+        END AS sales_region,
+        CASE
+            WHEN s.region_count > 0 THEN 'SAO'
+            WHEN m.region_count > 0 THEN 'MQL'
+            WHEN NULLIF(TRIM(cm.sales_region), '') IS NOT NULL THEN 'Campaign member'
+        END AS sales_region_source,
+        CASE
+            WHEN s.region_count > 0 THEN s.region_count > 1
+            WHEN m.region_count > 0 THEN m.region_count > 1
+            ELSE FALSE
+        END AS sales_region_conflict
+    FROM campaign_member_cohort AS cm
+    LEFT JOIN sao_regions AS s
+        ON cm.campaign_member_id = s.campaign_member_id
+    LEFT JOIN mql_regions AS m
+        ON cm.campaign_member_id = m.campaign_member_id
+    -- Apply requested geography filters to the resolved sales_region in a
+    -- downstream CTE/final WHERE, never to cm.sales_region in the raw cohort.
+),
+
+nbm AS (
     SELECT
         e.id AS nbm_id,
         -- One meeting can have several event rows (one per invited rep).
@@ -57,10 +122,8 @@ SELECT
     cm.campaign_member_first_associated_date, -- Reporting cohort date.
     cm.campaign_member_first_responded_date, -- Non-null = valid campaign response.
     
-    -- Region and subregion for the campaign member is driven by the Account object.
-    cm.sales__region,
-    -- The final subregion fallback is currently a region, not a true subregion.
-    -- This is due to the sparseness of this data amongst campaign members.
+    -- Raw member region for diagnosis; sales_region below is the waterfall.
+    cm.cm_sales_region,
     cm.sales_sub_region,
     cm.person_id,
     CASE
@@ -73,6 +136,8 @@ SELECT
     END AS vp_plus_touch,
     cm.campaign_channel,
     cm.sales_region,
+    cm.sales_region_source,
+    cm.sales_region_conflict,
     cm.campaign_member_id,
     cm.campaign_name,
     cm.campaign_id,
@@ -173,14 +238,12 @@ SELECT
             )
             THEN cm.campaign_member_id
     END AS nbm
-FROM dwh_analytics.marketing.fig2_dim_campaign_member AS cm
+FROM campaign_members AS cm
 LEFT JOIN dwh_analytics.marketing.fig2_dim_mql AS m
     ON cm.campaign_member_id = m.campaign_member_id
 LEFT JOIN dwh_analytics.marketing.fig2_sf_sales_opportunity_source AS os
     ON cm.campaign_member_id = os.attributed_marketing_campaign_member_id
 LEFT JOIN dwh_cleaned.salesforce.cleaned_salesforce_contact AS c
     ON cm.person_id = c.id
-WHERE cm.campaign_channel IS NOT NULL
-    -- Match the campaign-summary/Hex cohort: inclusive start, exclusive end.
-    AND cm.campaign_member_first_associated_date >= {{ start_date }}
-    AND cm.campaign_member_first_associated_date < {{ end_date }};
+-- Optional geography filter: WHERE cm.sales_region = <requested region>.
+;

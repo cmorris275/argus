@@ -5,7 +5,7 @@
 -- the campaign's first-ever association.
 -- Output grain: one row per distinct combination of campaign ID and selected
 -- campaign attributes. Attribute differences can yield multiple rows per ID.
-WITH campaign_members AS (
+WITH campaign_member_cohort AS (
     -- Keep members with and without a response date: MQL and opportunity
     -- attribution credit does not require a valid campaign response.
     SELECT cm.*
@@ -15,8 +15,65 @@ WITH campaign_members AS (
         AND cm.campaign_member_first_associated_date < {{ end_date }}
         -- Optional: filter to a specific campaign.
         -- AND cm.campaign_name ILIKE '%{campaign_name_fragment}%'
-        -- sales_region and sales_sub_region should be used for filtering in terms of geography/location.
-),  
+        -- Resolve sales_region below before applying geography filters.
+),
+
+sao_regions AS (
+    -- Resolve geography separately from metrics: one row per member, no fanout.
+    SELECT
+        os.attributed_marketing_campaign_member_id AS campaign_member_id,
+        COUNT(DISTINCT NULLIF(TRIM(os.sales_region), '')) AS region_count,
+        MIN(NULLIF(TRIM(os.sales_region), '')) AS region
+    FROM dwh_analytics.marketing.fig2_sf_sales_opportunity_source AS os
+    INNER JOIN campaign_member_cohort AS cm
+        ON os.attributed_marketing_campaign_member_id = cm.campaign_member_id
+    WHERE os.opp_id IS NOT NULL
+        AND os.pipeline_generation_date IS NOT NULL
+        AND os.sales_segment IN ('SMB', 'Mid-Market', 'Enterprise')
+    GROUP BY os.attributed_marketing_campaign_member_id
+),
+
+mql_regions AS (
+    SELECT
+        m.campaign_member_id,
+        COUNT(DISTINCT NULLIF(TRIM(m.person_sales_region), '')) AS region_count,
+        MIN(NULLIF(TRIM(m.person_sales_region), '')) AS region
+    FROM dwh_analytics.marketing.fig2_dim_mql AS m
+    INNER JOIN campaign_member_cohort AS cm
+        ON m.campaign_member_id = cm.campaign_member_id
+    WHERE m.mql_id IS NOT NULL
+    GROUP BY m.campaign_member_id
+),
+
+campaign_members AS (
+    SELECT
+        cm.* EXCLUDE (sales_region),
+        cm.sales_region AS cm_sales_region,
+        -- Conflicting regions at the winning tier stay unresolved; MIN is
+        -- used only when there is exactly one distinct nonblank region.
+        CASE
+            WHEN s.region_count > 0 THEN IFF(s.region_count = 1, s.region, NULL)
+            WHEN m.region_count > 0 THEN IFF(m.region_count = 1, m.region, NULL)
+            ELSE NULLIF(TRIM(cm.sales_region), '')
+        END AS sales_region,
+        CASE
+            WHEN s.region_count > 0 THEN 'SAO'
+            WHEN m.region_count > 0 THEN 'MQL'
+            WHEN NULLIF(TRIM(cm.sales_region), '') IS NOT NULL THEN 'Campaign member'
+        END AS sales_region_source,
+        CASE
+            WHEN s.region_count > 0 THEN s.region_count > 1
+            WHEN m.region_count > 0 THEN m.region_count > 1
+            ELSE FALSE
+        END AS sales_region_conflict
+    FROM campaign_member_cohort AS cm
+    LEFT JOIN sao_regions AS s
+        ON cm.campaign_member_id = s.campaign_member_id
+    LEFT JOIN mql_regions AS m
+        ON cm.campaign_member_id = m.campaign_member_id
+    -- Apply requested geography filters to the resolved sales_region in a
+    -- downstream CTE/final WHERE, never to cm.sales_region in the raw cohort.
+),
 
 nbm AS (
     -- NBM = New Business Meeting, identified by the Salesforce event type

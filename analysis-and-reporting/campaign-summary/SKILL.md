@@ -19,7 +19,7 @@ Use [campaign-summary.sql](campaign-summary.sql) as the starting query. Read it 
 
 The reporting-date field is the original `campaign_member_first_associated_date` timestamp from the campaign-member source. Do not cast it to `DATE` when filtering the cohort. Treat a conversational reference to “campaign first-associated date” as this field in an established campaign-summary request. It is distinct from `campaign_start_date` and from a campaign's first-ever member association.
 
-The saved SQL applies the following timestamp bounds inside `campaign_members`, preserving the current Hex notebook convention:
+The saved SQL applies the following timestamp bounds inside `campaign_member_cohort`, preserving the current Hex notebook convention:
 
 ```sql
 WHERE cm.campaign_member_first_associated_date >= {{ start_date }}
@@ -28,7 +28,7 @@ WHERE cm.campaign_member_first_associated_date >= {{ start_date }}
 
 Use the selected start date at midnight inclusively and stop at midnight at the beginning of the end date exclusively. Do not add one day to `end_date`. Label the input **End date (exclusive)** in dashboards, reports, and other interfaces. Inputs `2026-07-01` and `2026-09-30` include July 1 through September 29 and exclude every timestamp on September 30. Equal start and end dates define an empty interval. Apply this same convention anywhere the campaign cohort is constructed, including older queries, updated queries, dashboards, and reports.
 
-In the execution copy, render both predicates for a valid supplied range, retain only the supplied predicate for a one-sided bound, or remove both predicates when dates are absent. Apply cohort filters inside this CTE before aggregation; filtering final campaign minimum/maximum dates is not equivalent. Without date bounds, the cohort spans all available associations, including null association dates if present. Retain response eligibility and relative NBM windows independently of optional reporting dates.
+In the execution copy, render both predicates for a valid supplied range, retain only the supplied predicate for a one-sided bound, or remove both predicates when dates are absent. Apply association-date and campaign filters inside this CTE before aggregation; apply sales-region filters only after the waterfall; filtering final campaign minimum/maximum dates is not equivalent. Without date bounds, the cohort spans all available associations, including null association dates if present. Retain response eligibility and relative NBM windows independently of optional reporting dates.
 
 A **valid campaign response** is a campaign-member ID with a non-null `campaign_member_first_responded_date`. A valid response is **required for campaign NBM credit**, but **not required** for MQL, SAO, or PG attribution credit. This is why association date defines the base cohort: retain members with and without response dates, and apply the response-date requirement locally to `responses` and NBM eligibility. Do not filter the base cohort or MQL/opportunity joins to valid responders. A campaign can legitimately have zero valid responses and still receive MQLs or attributed pipeline.
 
@@ -60,6 +60,22 @@ Preserve these definitions unless the user requests a change. Relevant interpret
 - The base population includes all members selected by association date; only `responses` represents valid campaign responses. The query adds no campaign-member, campaign, or opportunity deletion/status filters beyond those explicitly present in the SQL.
 - Null campaign language is labeled English. This is a reporting default, not a verified language classification.
 - Count metrics return zero when no qualifying records exist. Pipeline sums can be null; preserve null versus zero in exports.
+
+## Sales-region waterfall
+
+Resolve one `sales_region` per campaign member before applying geography filters or aggregating metrics. Use the first available nonblank region in this order:
+
+1. A qualifying SAO's `sales_region`, linked by `attributed_marketing_campaign_member_id`. Use the same SAO eligibility as the metrics: a non-null opportunity ID and pipeline-generation date, and sales segment SMB, Mid-Market, or Enterprise.
+2. An attributed MQL's `person_sales_region`, linked by `campaign_member_id`.
+3. The campaign member's own `sales_region`.
+
+Treat null and whitespace-only regions as missing; fall through when a higher-priority record has no usable region. Leave the resolved region null when all three sources are missing. A nonqualifying opportunity cannot supply the SAO override. A response date is not required for region resolution.
+
+Use this member-level region consistently for responses, seniority touches, NBMs, MQLs, SAOs, pipeline, and closed-won metrics. Resolve it across all attributed outcomes, without adding outcome-date restrictions. Do not independently group each metric by its source region or filter the raw member region before the waterfall. Keep the default summary at campaign grain; add the resolved region to grouping only for a requested regional breakdown. Subregion handling is separate from this sales-region rule.
+
+The SQL resolves distinct nonblank regions separately within the SAO and MQL tiers. Repeated records with the same region are not a conflict. If the highest available tier has several distinct regions, set `sales_region_conflict = TRUE`, retain that tier in `sales_region_source`, and leave `sales_region` null; do not pick an arbitrary region or fall through to a lower tier. Keep these members in unfiltered totals and disclose their unassigned regional contribution. A user-specified conflict-resolution rule can replace this default.
+
+The member detail exposes `sales_region`, `sales_region_source`, `sales_region_conflict`, and the original `cm_sales_region`; raw MQL/opportunity regions remain diagnostic attributes. For a regional summary, filter the enriched `campaign_members` CTE or the final member input before aggregation, and group on its resolved `sales_region`. Preserve the independent MQL/opportunity aggregations. Validate that each member has one resolved region across all detail rows, that regional buckets including unassigned members reconcile to unfiltered totals, and that adding the geography lookup does not change global counts or pipeline. Align the skills' channel filters before comparing their results.
 
 ## NBMs: current definition and campaign credit
 
