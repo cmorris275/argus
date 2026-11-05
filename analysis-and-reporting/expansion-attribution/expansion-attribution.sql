@@ -24,6 +24,8 @@ SELECT
     d.campaign_name,
     d.campaign_member_id AS mktg_touch,
     d.campaign_member_id,
+    cm.mops_campaign_id,
+    cm.campaign_id,
     d.final_type,
     d.account_name,
     d.account_link,
@@ -52,4 +54,5 @@ SELECT
     d.vp_plus_mktg_touch,
     d.ai_credit_invoice
 FROM dwh_analytics.marketing.expansion_marketing_attribution_detail AS d
+LEFT JOIN dwh_analytics.marketing.fig2_dim_campaign_member AS cm ON d.campaign_member_id = cm.campaign_member_id
 WHERE d.campaign_channel IS NOT NULL
