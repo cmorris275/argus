@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "argus",
+  "version": "0.1.0",
+  "description": "Figma Marketing analysis workflows and Snowflake query templates.",
+  "author": {
+    "name": "Figma Marketing"
+  },
+  "keywords": ["marketing", "analytics", "snowflake", "pipeline"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Argus",
+        "shortDescription": "Figma Marketing analysis and reporting",
+        "longDescription": "Analyze MQLs, campaigns, SAOs, pipeline generation, expansion, renewals, and Weave using bundled workflows and SQL. Requires an authorized Snowflake connection for live data. Includes Figma formatting references.",
+        "developerName": "Figma Marketing",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Use Argus to analyze MQL performance for the period I specify.",
+          "Use Argus to compare SAO and pipeline generation pacing against goals.",
+          "Use Argus to summarize campaign performance."
+        ]
+      }
+    }
+  }
+}
