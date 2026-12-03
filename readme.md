@@ -68,7 +68,14 @@ root when those standards apply to a deliverable.
 
 ## Maintain and share
 
-Edit skills and their companion files together under `plugins/argus/skills/`.
+The source of truth for all ten reporting skills is
+`figma/marketing-os`, under `plugins/marketing-os/skills/<name>/`.
+Make shared changes there, then synchronize each complete skill folder into
+this repository's `plugins/argus/skills/<name>/`, including SQL and supporting
+references/data. The 2026-12-02 parity refresh used MarketingOS commit
+`7c0508c7dc500f017caf1583725c3033ad813298`; all ten skill folders match that source.
+Formatting guidelines remain maintained separately in this repository.
+
 Keep cross-skill links relative. Keep secrets and extracts outside
 `plugins/argus/`, since that directory is the installable bundle. The expansion
 daily goals CSV is intentional bundled reference data.

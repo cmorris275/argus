@@ -9,6 +9,8 @@ Read [expansion-attribution.sql](expansion-attribution.sql) before execution. It
 
 This first draft documents what the query implements. The underlying allocation model, row uniqueness, and revenue units are not established by the SELECT alone. Verify those details when a requested calculation depends on them; do not invent attribution windows, allocation weights, or annualization rules.
 
+For campaign-filtered reporting, default an unspecified campaign ID to `mops_campaign_id` and follow [campaign identifier resolution](../campaign-summary/references/campaign-identifiers.md). Resolve explicit Salesforce IDs/URLs separately and preserve the verified member-to-campaign join without multiplying attribution rows.
+
 ## Reporting scope
 
 The bundled SQL has **no date filter, row limit, or ordering**. A full extract must fetch every result row/page. Add a limit in an execution copy only for a requested preview and label that output as a preview. Preserve the reusable source unless changing the saved query is part of the task.

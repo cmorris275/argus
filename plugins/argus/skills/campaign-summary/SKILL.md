@@ -12,7 +12,7 @@ Use [campaign-summary.sql](campaign-summary.sql) as the starting query. Read it 
 - Identify any user-supplied dates, campaign filters, and the requested deliverable: data, CSV, interpretation, or a combination. Reporting dates are optional; without them, apply no reporting-date restriction and do not invent a default period or ask for dates solely because they are absent.
 - Validate supplied dates before using them. Resolve an omitted year from clear context and state the assumption; clarify invalid or ambiguous supplied dates. When both bounds are supplied, require start <= end; when only one is supplied, apply only that bound.
 - Default to one row per campaign with activity in the selected member cohort. The SQL groups by campaign attributes as well as ID; investigate multiple rows for one campaign ID rather than silently dropping them.
-- Prefer campaign IDs for exact filters. Use name matching when requested, and disclose when a partial name matches several campaigns.
+- Default an unspecified campaign ID to `mops_campaign_id`. Follow [campaign identifier resolution](references/campaign-identifiers.md) for exact matching, Salesforce IDs/URLs, mapping validation, missing or ambiguous matches, and output labels. Use name matching when requested, disclosing multiple matches.
 - Resolve the SQL relative to this skill folder. Resolve output paths from the user's project or explicit destination, without hardcoded machine paths.
 
 ## Reporting basis

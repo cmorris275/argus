@@ -216,6 +216,11 @@ SELECT
         WHEN (snap.accountownerrole__c IN ('Ops', 'Marketing') OR snap.accountownerrole__c IS NULL) THEN 'Unowned'
         ELSE 'Owned'
     END AS mql_ownership,
+    case 
+        when snap.OpsReviewComment__c ilike '%weav%' 
+            then snap.OpsReviewComment__c 
+            else null 
+    end as weave_account_ownership, -- Indicates Weave Book ID present and account is owned by a rep 1 day prior to MQL creation
 
     -- Opportunity data.
     o.opp_id,

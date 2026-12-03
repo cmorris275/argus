@@ -7,6 +7,8 @@ description: Extract and analyze marketing campaign-member detail by first-assoc
 
 Read [campaign-member-analysis.sql](campaign-member-analysis.sql) before running it. Resolve this resource relative to the skill folder; do not depend on a machine-specific checkout path.
 
+For campaign filters, default an unspecified campaign ID to `mops_campaign_id` and follow [campaign identifier resolution](../campaign-summary/references/campaign-identifiers.md). Accept explicit Salesforce IDs/URLs and requested name searches; verify mappings before applying exact cohort filters.
+
 ## Reporting scope and row grain
 
 Reporting dates are optional and supplied by the user. Apply valid bounds directly to the original `cm.campaign_member_first_associated_date` timestamp in an execution copy: `>= {{ start_date }}` and `< {{ end_date }}`. Use the selected start date at midnight inclusively and the beginning midnight of the end date exclusively, matching the campaign-summary query and current Hex notebook. Do not cast the source field to `DATE` or add one day to `end_date`. If only one bound is supplied, use only that bound; if none is supplied, apply no reporting-date restriction and do not invent or require a period. Validate supplied dates, require start <= end for a range, and clarify invalid or ambiguous input. Resolve an omitted year only from clear context and state the assumption. Use any requested reporting timezone consistently.
